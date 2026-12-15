@@ -15,7 +15,18 @@
     return { index, mode, patrol, phase: 'playing', found: [], streak: 0, bonus: 0,
       mistakes: 0, hints: 0, hintId: null, hintTime: 0, elapsed: 0,
       time: modes[mode].limit, clockBonus: 0, score: 0, stars: 0,
-      cursor: {x: 320, y: 240, side: 0} };
+      cursor: {x: 320, y: 240, side: 0}, magnifying: false };
+  }
+  function restart(s) {
+    return start(s.index, s.mode, s.patrol);
+  }
+  function toggleLens(s) {
+    if (s.phase === 'playing') s.magnifying = !s.magnifying;
+  }
+  // Charge early hints against later finds too, with a zero floor on the total.
+  function updateScore(s) {
+    const earned = 100*s.found.length + s.bonus + s.clockBonus;
+    s.score = Math.max(0, earned - s.hints*modes[s.mode].cost);
   }
   function rating(s) {
     const limit = modes[s.mode].limit;
@@ -52,16 +63,14 @@
     }
     if (s.found.includes(d.id)) return 'repeat';
     if (s.hintId === d.id) { s.hintId = null; s.hintTime = 0; }
-    const bonus = 25 * s.streak++;
-    s.bonus += bonus;
-    s.score += 100 + bonus;
+    s.bonus += 25 * s.streak++;
     s.found.push(d.id);
     if (s.found.length === diffs.length) {
       s.phase = 'complete';
       s.stars = rating(s);
       s.clockBonus = Math.floor(s.time + 1e-8) * 2;
-      s.score += s.clockBonus;
     }
+    updateScore(s);
     return 'found';
   }
   function hint(s, diffs) {
@@ -70,7 +79,7 @@
     if (!unseen.length) return null;
     const d = unseen[(s.index * 3 + s.hints) % unseen.length];
     s.hints++;
-    s.score -= modes[s.mode].cost;
+    updateScore(s);
     s.hintId = d.id;
     s.hintTime = 2.5;
     return d;
@@ -87,10 +96,11 @@
   function read(storage) {
     let value;
     try { value = JSON.parse(storage.getItem(key)); } catch {}
+    const saved = Array.isArray(value?.best) ? value.best : [];
     const best = Array.from({length: 8}, (_, i) => {
-      const b = value?.best?.[i];
-      const stars = Number.isInteger(b?.stars) ? clamp(b.stars, 3) : 0;
-      return { stars, score: stars && Number.isSafeInteger(b.score) ? Math.max(-100, Math.min(b.score, 2100)) : 0 };
+      const b = saved[i];
+      const stars = [1,2,3].includes(b?.stars) ? b.stars : 0;
+      return { stars, score: stars && Number.isSafeInteger(b.score) ? clamp(b.score, 2100) : 0 };
     });
     return { best, mode: validMode(value?.mode), muted: value?.muted === true, pad: value?.pad === true };
   }
@@ -114,7 +124,7 @@
       : stars >= 10 ? 'Night Keeper' : 'Apprentice';
     return {score, stars, rank};
   }
-  const api = {modes, hit, start, pause, tick, rating, mark, hint, move, read, save, record, unlocked, totals};
+  const api = {modes, hit, start, restart, toggleLens, pause, tick, rating, mark, hint, move, read, save, record, unlocked, totals};
   Object.assign(root.Mothlight ||= {}, api);
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window === 'undefined' ? globalThis : window);

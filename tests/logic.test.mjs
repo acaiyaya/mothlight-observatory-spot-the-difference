@@ -7,7 +7,7 @@ import M from '../game/src/logic.js';
 import art from '../game/src/scenes.js';
 
 const { scenes, build } = art;
-const { start, hit, hint, mark, tick, pause, move, read, save, record, totals, unlocked } = M;
+const { start, restart, toggleLens, hit, hint, mark, tick, pause, move, read, save, record, totals, unlocked } = M;
 const contents = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 const names = [
   'The Dome at Dusk', 'The Clockwork Orrery', 'The Moth Conservatory',
@@ -220,7 +220,7 @@ for (const [i, scene] of scenes.entries()) {
         assert.ok(ds.includes(target));
         seen.add(target.id);
         assert.equal(s.hintTime,2.5);
-        assert.equal(s.score,-(j+1)*cost);
+        assert.equal(s.score,0);
         assert.equal(hint(s,ds),null);
         tick(s,2.5);
         assert.equal(s.hintId,null);
@@ -361,16 +361,16 @@ test('Highest stars and highest points are retained independently through replay
   assert.deepEqual(p.best[0],{score:1950,stars:3});
   assert.equal(unlocked(p,2),false);
 });
-test('Rush can finish in debt without losing a clear, then improve it',()=>{
+test('Rush floors a costly clear at zero, keeps the unlock and allows improvement',()=>{
   const s=start(0,'Comet Rush');
   repeat(3,()=>{hint(s,first);tick(s,2.5);});
   tick(s,32);
   first.forEach((d,i)=>{ if(i)mark(s,first,0,0);entry(s,d); });
   assert.equal(s.phase,'complete');
-  assert.equal(s.score,-100);
+  assert.equal(s.score,0);
   const p=read(),store=storage();record(p,s);save(store,p);
   assert.deepEqual(read(store),p);
-  assert.equal(p.best[0].score,-100);
+  assert.equal(p.best[0].score,0);
   assert.ok(unlocked(p,1));
   const clean=start();solve(clean);record(p,clean);
   assert.equal(p.best[0].score,2100);
@@ -395,7 +395,7 @@ for(const raw of [null,'','null','false','undefined','{bad json','[]','123','"ga
 }
 test('Ill-formed records cannot bypass a gap in chart progress',()=>{
   const p=read(storage('{"best":[{},{"score":90000,"stars":42},{"score":"100","stars":2}]}'));
-  assert.deepEqual(p.best[1],{score:2100,stars:3});
+  assert.deepEqual(p.best[1],{score:0,stars:0});
   assert.equal(p.best[2].score,0);
   assert.equal(unlocked(p,2),false);
 });
@@ -407,6 +407,186 @@ test('Blocked storage and exhausted quota leave in-memory play available',()=>{
   assert.equal(save(undefined,p),false);
   assert.equal(unlocked(p,1),true);
 });
+
+// Mix free clicks with hits, repeats and near misses. Compute the outcome from
+// the coordinates independently so a broken hit test cannot validate itself.
+function randomStream(seed) {
+  return () => ((seed = (Math.imul(seed,1664525)+1013904223) >>> 0) / 2**32);
+}
+for (const [index,{name,differences:ds}] of scenes.entries()) {
+  for (const [mode,limit,penalty,cost] of settings) {
+    test(name+' • '+mode+' seeded clicks preserve finds, streak and score',()=>{
+      const outcomes = new Set();
+      repeat(12,run=>{
+        const seed = 0x4d4f5448 + 100*index + run;
+        const rand = randomStream(seed);
+        const s = start(index,mode);
+        const seen = new Set();
+        let streak=0, earned=0, misses=0;
+        for (let n=0;n<80 && s.phase==='playing';n++) {
+          const note = 'seed '+seed+' step '+n;
+          tick(s,rand()*1.25);
+          if (s.phase!=='playing') break;
+          if (rand()<.25) hint(s,ds);
+          assert.equal(s.streak,streak,note);
+          assert.ok(s.score>=0,note);
+          const target=ds[Math.floor(rand()*ds.length)];
+          const angle=rand()*Math.PI*2, radius=rand()*1.15*target.r;
+          const [x,y]=rand()<.4 ? [rand()*640,rand()*480]
+            : [target.x+radius*Math.cos(angle),target.y+radius*Math.sin(angle)];
+          const hitAt=ds.find(d=>Math.hypot(x-d.x,y-d.y)<=d.r);
+          const expected=!hitAt?'miss':seen.has(hitAt.id)?'repeat':'found';
+          const count=s.found.length, time=s.time;
+          assert.equal(mark(s,ds,x,y),expected,note);
+          outcomes.add(expected);
+          if (expected==='miss') { streak=0; misses++; }
+          if (expected==='found') {
+            seen.add(hitAt.id);
+            earned+=100+25*streak++;
+          }
+          assert.ok(s.found.length>=count && s.found.length<=8,note);
+          assert.deepEqual(s.found,[...seen],note);
+          assert.equal(s.streak,streak,note);
+          assert.equal(s.mistakes,misses,note);
+          assert.equal(s.time,expected==='miss'?Math.max(0,time-penalty):time,note);
+          const clockBonus=seen.size===8?2*Math.floor(s.time):0;
+          assert.equal(s.score,Math.max(0,earned+clockBonus-cost*s.hints),note);
+          assert.equal(s.phase,seen.size===8?'complete':limit&&!s.time?'failed':'playing',note);
+        }
+      });
+      assert.deepEqual(outcomes,new Set(['found','miss','repeat']));
+    });
+  }
+
+  for(const patrol of [false,true]) {
+    test(name+' • restart '+(patrol?'paused patrol':'active chart')+' discards all transient state',()=>{
+      const [mode,limit]=settings[(index+Number(patrol))%settings.length];
+      const before=start(index,mode,patrol);
+      entry(before,ds[0]);entry(before,ds[1]);mark(before,ds,0,0);entry(before,ds[3]);
+      move(before,500,-50,true);toggleLens(before);hint(before,ds);tick(before,1.25);
+      if (patrol) pause(before);
+      const s=restart(before);
+      assert.deepEqual(s,{
+        index,mode,patrol,phase:'playing',found:[],streak:0,bonus:0,mistakes:0,
+        hints:0,hintId:null,hintTime:0,elapsed:0,time:limit,clockBonus:0,score:0,stars:0,
+        cursor:{x:320,y:240,side:0},magnifying:false
+      });
+      assert.notEqual(s.cursor,before.cursor);
+      assert.notEqual(s.found,before.found);
+      assert.equal(entry(s,ds[0]),'found');
+      assert.equal(s.score,100);
+    });
+  }
+}
+
+for (const [mode,limit,penalty,cost] of settings) {
+  // Exercise every payable hint count, before and after earning points,
+  // against every possible number of misses through the fatal penalty.
+  for(const finds of [0,5]) for(const hints of [0,1,2,3]) {
+    test(mode+' • '+hints+' hints after '+finds+' finds across the penalty range',()=>{
+      const maxMisses=limit?limit/penalty:40;
+      for(let misses=0;misses<=maxMisses;misses++) {
+        const s=start(0,mode);
+        first.slice(0,finds).forEach(d=>entry(s,d));
+        const base=finds===5?750:0;
+        repeat(hints,i=>{
+          assert.ok(hint(s,first));
+          assert.equal(s.score,Math.max(0,base-(i+1)*cost));
+          assert.equal(hint(s,first),null);
+          tick(s,2.5);
+        });
+        if(hints===3) assert.equal(hint(s,first),null);
+        assert.equal(s.hints,hints);
+        assert.equal(s.time,Math.max(0,limit-2.5*hints));
+        assert.equal(s.streak,finds);
+        repeat(misses,()=>assert.equal(mark(s,first,0,0),'miss'));
+        const time=Math.max(0,limit-hints*2.5-misses*penalty);
+        assert.equal(s.time,time);
+        assert.equal(s.elapsed,hints*2.5);
+        assert.equal(s.mistakes,misses);
+        assert.equal(s.score,Math.max(0,base-cost*hints));
+        assert.equal(s.streak,misses?0:finds);
+        solve(s);
+        if(limit && !time) {
+          assert.equal(s.phase,'failed');
+          assert.equal(s.found.length,finds);
+          assert.equal(s.stars,0);
+        } else {
+          assert.equal(s.phase,'complete');
+          // Five finds followed by a break and three more earn 750 + 375.
+          const gross=finds && misses?1125:1500;
+          assert.equal(s.score,gross+2*Math.floor(time)-cost*hints);
+        }
+      }
+    });
+  }
+
+  for(const side of [0,1]) for(const withHint of [false,true]) {
+    test(mode+' • paused lens on panel '+side+(withHint?' with hint':' without hint'),()=>{
+      const s=start(0,mode);
+      move(s,-200,120,!!side);toggleLens(s);
+      if(withHint) assert.ok(hint(s,first));
+      tick(s,.75);pause(s);
+      assert.equal(s.magnifying,true);
+      assert.equal(s.phase,'paused');
+      const frozen=structuredClone(s);
+      tick(s,900);move(s,900,900,true);toggleLens(s);
+      assert.equal(hint(s,first),null);
+      assert.equal(entry(s,first[0]),'inactive');
+      assert.deepEqual(s,frozen);
+      pause(s);
+      assert.equal(s.magnifying,true);
+      assert.deepEqual(s.cursor,{x:120,y:360,side});
+      tick(s,1.749);
+      assert.equal(!!s.hintId,withHint);
+      tick(s,.001);
+      assert.equal(s.hintId,null);
+      assert.equal(s.hints,Number(withHint));
+      toggleLens(s);
+      assert.equal(s.magnifying,false);
+    });
+  }
+
+  if(limit) for(const misses of [0,1,limit/penalty-1]) {
+    for(const delta of [-.001,0,.001]) {
+      test(mode+' • final mark at deadline '+delta+'s after '+misses+' penalties',()=>{
+        const s=start(0,mode);
+        repeat(misses,()=>mark(s,first,0,0));
+        first.slice(0,7).forEach(d=>entry(s,d));
+        const budget=limit-misses*penalty;
+        tick(s,budget-2.5);
+        assert.equal(hint(s,first),first[7]);
+        tick(s,2.5+delta);
+        assert.equal(s.phase,delta<0?'playing':'failed');
+        assert.equal(!!s.hintId,delta<0);
+        assert.ok(Math.abs(s.elapsed-(budget+Math.min(0,delta)))<1e-9);
+        assert.equal(entry(s,first[7]),delta<0?'found':'inactive');
+        assert.equal(s.phase,delta<0?'complete':'failed');
+        assert.equal(s.clockBonus,0);
+        const ended=structuredClone(s);
+        tick(s,1);toggleLens(s);pause(s);
+        assert.deepEqual(s,ended);
+      });
+    }
+  }
+}
+
+for(const side of [0,1]) for(const step of [4,12]) {
+  for(const [edge,dx,dy,x,y] of [
+    ['left',-1,0,0,240],['right',1,0,640,240],['top',0,-1,320,0],['bottom',0,1,320,480]
+  ]) {
+    test('Panel '+side+' • '+step+'-unit steps stop at '+edge+' and reverse immediately',()=>{
+      const s=start();
+      if(side) move(s,0,0,true);
+      repeat(100,()=>move(s,dx*step,dy*step));
+      assert.deepEqual(s.cursor,{x,y,side});
+      move(s,-dx*step,-dy*step);
+      assert.deepEqual(s.cursor,{x:x-dx*step,y:y-dy*step,side});
+      move(s,dx*step,dy*step,true);
+      assert.deepEqual(s.cursor,{x,y,side:1-side});
+    });
+  }
+}
 
 test('Classic offline scripts expose one shared window namespace with no module globals',()=>{
   const ctx={window:{}};

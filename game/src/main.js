@@ -17,6 +17,7 @@ const paths={
   play:'M6 3L21 12L6 21Z',
   hint:'M8 16C8 13 5 12 5 9a7 7 0 1 1 14 0C19 12 16 13 16 16ZM9 19H15M11 22H13M10 9L12 11L14 9M12 11V16',
   lens:'M17 10a7 7 0 1 1-14 0a7 7 0 1 1 14 0M15 15L21 21M7 10H13M10 7V13',
+  keys:'M2 5H22V19H2ZM5 9h.5m3 0H9m3 0h.5m3 0h.5m3 0h.5M5 12h.5m3 0H9m3 0h.5m3 0h.5m3 0h.5M8 15.5h8',
   restart:'M3 4V10H9M4 10A8.5 8.5 0 1 1 5 17',
   map:'M3 5L9 3L15 6L21 4V19L15 21L9 18L3 20ZM9 3V18M15 6V21',
   charts:'M2 4Q8 2 12 6Q16 2 22 4V20Q16 18 12 22Q8 18 2 20ZM12 6V21M5 8L9 9M5 12L9 13M15 9L19 8M15 13L19 12',
@@ -61,11 +62,12 @@ let frozen=shot, store;
 try { if(!shot) store=window.localStorage; } catch {}
 const profile=M.read(store);
 const persist=()=>M.save(store,profile);
-let game=null, preview, modal='', priorFocus, last=0, patrol=[], keyboard=false, magnifying=false, hover=null;
+let game=null, preview, modal='', priorFocus, last=0, patrol=[], keyboard=false, hover=null;
 const active=()=>game?.phase==='playing';
 const diffs=()=>M.scenes[game.index].differences;
 const announce=message=>$('#status').textContent=message;
-const remaining=s=>s.found.length+' of 8 found, '+(8-s.found.length)+' remain.';
+const remaining=s=>s.found.length+' of 8 found. '+(8-s.found.length)+' left.';
+const hintsLeft=()=> (3-game.hints)+(game.hints===2?' hint':' hints')+' left';
 const saveSettings=()=>{persist();sound.update();};
 // Audio objects are created exclusively inside a trusted input handler.
 const sound=(()=>{
@@ -120,7 +122,7 @@ function stars(n){
   return '<div class="stars" aria-label="'+n+' out of 3 stars">'+each(3,i=>icon('star',i<n?'lit':''))+'</div>';
 }
 function counter(n){
-  return '<div class="counter"><b>'+n+' of 8 found</b><span class="sep">·</span><span>'+(8-n)+' remain</span></div>'+
+  return '<div class="counter"><b>'+n+' of 8 found</b><span class="sep">·</span><span>'+(8-n)+(n===7?' remains':' remain')+'</span></div>'+
     '<div class="progress" aria-hidden="true">'+each(8,i=>'<i class="pip '+(i<n?'lit':'')+'"></i>')+'</div>';
 }
 function marker(d){
@@ -158,7 +160,8 @@ function cover(){
   app.innerHTML='<main class="cover"><div class="cover-top">'+helpButton()+audioButtons()+'</div>'+
     '<section class="hero"><div class="title-art">'+crest()+
     '<h1><i>The</i> Mothlight<span>Observatory</span></h1>'+
-    '<p>On the last night before the comet returns, find eight shifts in each pair of star charts before dawn.</p>'+
+    '<p><strong class="volume">8 star-charts · 64 shifts</strong>'+
+    '<span class="features"><span>'+icon('lens')+'2× magnifier</span><span>'+icon('keys')+'Keyboard</span><span>'+icon('hint')+'Hints</span></span></p>'+
     button('patrol',icon('play')+'Start Night Patrol','patrol gold','Start Night Patrol · Play all eight charts in order')+'</div>'+
     '<div class="preview">'+eyebrow('Spot the difference')+pair(0,preview.found,true)+'<div id="count">'+counter(3)+'</div></div></section>'+
     '<section><div class="mapbar bar"><h2>'+icon('charts')+'Star Charts</h2>'+
@@ -186,7 +189,7 @@ function render(){
     '<div class="hud">'+stat('time',M.modes[game.mode].limit?'Time left':'Elapsed','clock')+stat('points','Score','score')+
     '<div id="count"></div>'+stat('flame','Streak','streak','streak')+stat('misses','Mistakes','mistakes','errors')+'</div>'+
     pair(index,game.found)+'<div class="tools">'+
-    button('hint',icon('hint')+'<span id="hintText"></span><kbd>H</kbd>','gold','Hint (H) · Costs '+M.modes[game.mode].cost+' points')+
+    button('hint',icon('hint')+'<span id="hintText"></span><kbd>H</kbd>','gold')+
     button('lens',icon('lens')+'Magnifier <kbd>M</kbd>','','Toggle 2× magnifier (M)',toggle(false))+
     button('restart',icon('restart')+'Restart')+helpButton()+'</div>'+
     '<div class="shortcuts"><span class="shortcut">'+icon('pointer')+'Click a difference in either view</span>'+
@@ -208,15 +211,17 @@ function update(){
   $('#streak').textContent='×'+game.streak;
   $('#mistakes').textContent=game.mistakes;
   $('#hintText').textContent='Hint · '+(3-game.hints);
-  $('[data-action=hint]').disabled=game.hints>=3||game.hintTime>0;
+  const hintButton=$('[data-action=hint]');
+  hintButton.disabled=game.hints>=3||game.hintTime>0;
+  hintButton.title='Hint (H) · '+hintsLeft()+' · Costs '+M.modes[game.mode].cost+' points';
+  hintButton.setAttribute('aria-label',hintButton.title);
   if(!game.hintId)all('.hint').forEach(el=>el.remove());
 }
-function start(index,night=false,example=false){
+function start(nextGame){
   closeModal(false);
-  keyboard=magnifying=false;hover=null;
-  game=example?demo(index):M.start(index,profile.mode,night);
-  if(!night)patrol=[];
-  else patrol.length=index;
+  keyboard=false;hover=null;
+  game=nextGame;
+  patrol.length=game.patrol?game.index:0;
   render();
   last=performance.now();
 }
@@ -278,8 +283,8 @@ function showHint(){
   if(!d)return;
   update();sound.play('hint');
   all('.marks').forEach(svg=>svg.insertAdjacentHTML('beforeend','<g class="hint"><g transform="translate('+d.x+' '+d.y+')">'+
-    '<circle r="'+(d.r+4)+'" fill="#ffdc5133" stroke="#60371f" stroke-width="6"/><circle r="'+(d.r+4)+'" fill="none" stroke="#fff594" stroke-width="4.5" stroke-dasharray="10 6"/></g></g>'));
-  announce('Hint. Look for '+d.label.toLowerCase()+'. '+(3-game.hints)+' hints left.');
+    '<circle r="'+(d.r+4)+'" fill="#ffdc5124" stroke="#522338" stroke-width="9"/><circle r="'+(d.r+4)+'" fill="none" stroke="#fff89c" stroke-width="6" pathLength="120" stroke-dasharray="6 4"/></g></g>'));
+  announce('Hint. Look for '+d.label.toLowerCase()+' in the dashed gold ring. '+hintsLeft()+'.');
 }
 function point(event,el){
   const box=el.getBoundingClientRect();
@@ -289,33 +294,38 @@ function aim(){
   $('.aim')?.remove();
   if(!keyboard||!active())return;
   const {x,y,side}=game.cursor;
-  const shape='<circle r="21"/><path d="M0 -31V-11M0 11V31M-31 0H-11M11 0H31"/><circle r="2"/>';
-  all('.marks')[side].insertAdjacentHTML('beforeend','<g class="aim"><g transform="translate('+x+' '+y+')" fill="none" stroke-linecap="round"><g stroke="#1d163c" stroke-width="6">'+shape+'</g><g stroke="#fffaca" stroke-width="3">'+shape+'</g></g></g>');
+  const shape='<circle r="22"/><path d="M0 -33V-11M0 11V33M-33 0H-11M11 0H33"/><circle r="1.5"/>';
+  all('.marks')[side].insertAdjacentHTML('beforeend','<g class="aim"><g transform="translate('+x+' '+y+')" fill="none" stroke-linecap="round"><g stroke="#100e2a" stroke-width="8.5">'+shape+'</g><g stroke="#fffef0" stroke-width="4">'+shape+'</g></g></g>');
 }
+// The rim sits inside this diameter. At 2×, the SVG spans half as many chart units.
+const lensDiameter=640*.34;
 function lens(){
-  const p=keyboard?game.cursor:hover;
-  if(!magnifying||!p||!active()){ $('.lens')?.remove();return; }
+  const p=keyboard?game?.cursor:hover;
+  if(!game?.magnifying||!p||!active()){ $('.lens')?.remove();return; }
   const plate=all('.plate')[p.side];
   let el=plate.querySelector('.lens');
   if(!el){
     $('.lens')?.remove();
     el=document.createElement('div');el.className='lens';
-    el.innerHTML=M.build(game.index,!!p.side,'mag')+
-      '<svg aria-hidden="true" class="zoommarks"><use href="#marks'+p.side+'" width="640" height="480"/></svg>';
+    el.style.width=(100*lensDiameter/640)+'%';
+    el.setAttribute('aria-hidden','true');
+    el.innerHTML='<div class="glass">'+M.build(game.index,!!p.side,'mag')+
+      '<svg class="zoommarks"><use href="#marks'+p.side+'" width="640" height="480"/></svg></div>';
     plate.appendChild(el);
   }
-  // 34% of the panel spans 108.8 chart units at exactly double scale.
-  const x=Math.max(108.8,Math.min(531.2,p.x)),y=Math.max(108.8,Math.min(371.2,p.y));
+  const r=lensDiameter/2;
+  const x=Math.max(r,Math.min(640-r,p.x)),y=Math.max(r,Math.min(480-r,p.y));
   el.style.left=(100*x/640)+'%';el.style.top=(100*y/480)+'%';
-  const view=[p.x+(x-p.x)/2-54.4,p.y+(y-p.y)/2-54.4,108.8,108.8].join(' ');
-  for(const layer of el.children)layer.setAttribute('viewBox',view);
+  el.style.setProperty('--angle',x>640-1.3*r?'142deg':'38deg');
+  const view=[(p.x+x-r)/2,(p.y+y-r)/2,r,r].join(' ');
+  for(const layer of el.firstElementChild.children)layer.setAttribute('viewBox',view);
 }
 function toggleLens(){
   if(!active())return;
-  magnifying=!magnifying;
+  M.toggleLens(game);
   if(!hover)hover={...game.cursor};
-  $('[data-action=lens]').setAttribute('aria-pressed',magnifying);
-  lens();announce('Magnifier '+(magnifying?'on':'off'));
+  $('[data-action=lens]').setAttribute('aria-pressed',game.magnifying);
+  lens();announce('2× magnifier '+(game.magnifying?'on. Move the pointer or use the arrow keys.':'off.'));
 }
 function dialog(kind,body,party=false){
   if(!modal)priorFocus=document.activeElement;
@@ -327,6 +337,7 @@ function dialog(kind,body,party=false){
 }
 function closeModal(focus=true){
   overlay.replaceChildren();app.inert=false;modal='';
+  if(!focus)all('.flash').forEach(el=>el.remove());
   if(focus&&priorFocus?.isConnected)priorFocus.focus({preventScroll:true});
 }
 const heading=text=>'<h2 id="heading">'+text+'</h2>';
@@ -349,7 +360,7 @@ function finish(){
   sound.play('win');
   M.record(profile,game);persist();
   if(game.patrol)patrol[game.index]={score:game.score,stars:game.stars};
-  const cost=game.hints*M.modes[game.mode].cost;
+  const cost=800+game.bonus+game.clockBonus-game.score;
   const lastChart=game.index===7;
   dialog('complete',eyebrow('Chart '+num(game.index+1)+' of 08')+heading('Chart complete')+stars(game.stars)+
     '<div class="breakdown">'+breakdown('8 shifts × 100','800')+breakdown('Streak bonus','+'+game.bonus)+
@@ -383,9 +394,9 @@ function help(){
   if(active())M.pause(game);
   dialog('help',eyebrow('Keeper’s guide')+heading('How to play')+
     '<p>Compare the two telescopes. Click a difference in either view to mark it in both. Find all eight to unlock the next chart. Night Patrol plays all eight in order.</p>'+
-    '<p><strong>Move</strong> with the arrow keys or WASD. Switch views with Tab, Q or E. Mark with Space or Enter. Press M for 2× magnification, P to pause or Esc to return to the map.</p>'+
+    '<p><strong>Move</strong> with the arrow keys or WASD. Hold Shift for fine steps. Switch views with Tab, Q or E. Mark with Space or Enter. Press M for 2× magnification, P to pause or Esc for the map.</p>'+
     '<p><strong>Keeper</strong> gives you five minutes. Mistakes cost 10 seconds. <strong>Comet Rush</strong> gives you three minutes and mistakes cost 20 seconds. <strong>Relaxed</strong> has no deadline.</p>'+
-    '<p><strong>H</strong> highlights a shift for 2.5 seconds. Three hints per chart cost 150 points each, or 300 in Rush.</p>'+
+    '<p><strong>H</strong> highlights a shift for 2.5 seconds. Each of your three hints costs 150 points, or 300 in Rush. Costs count against future finds, but your score never goes below zero.</p>'+
     '<p>Each find earns 100 points, plus 25 for each earlier find in your streak. A miss breaks it. Finish for two points per full second left. For three stars, avoid hints and mistakes and keep a third of your time, or finish Relaxed in four minutes.</p>'+
     group(button('resume','Got it','gold')));
 }
@@ -396,7 +407,7 @@ function action(id,el){
   }
   if(id.startsWith('chart')){
     const i=+id.slice(5);
-    if(M.unlocked(profile,i))start(i);
+    if(M.unlocked(profile,i))start(M.start(i,profile.mode));
     return;
   }
   switch(id){
@@ -412,10 +423,10 @@ function action(id,el){
       if(id==='sound')sound.play('press');
       break;
     }
-    case 'patrol':start(0,true);break;
-    case 'next':start(game.index+1,game.patrol);break;
+    case 'patrol':start(M.start(0,profile.mode,true));break;
+    case 'next':start(M.start(game.index+1,game.mode,game.patrol));break;
     case 'restart':
-    case 'replay':start(game.index,game.patrol);break;
+    case 'replay':start(M.restart(game));break;
     case 'finale':finale();break;
     case 'map':cover();break;
     case 'help':help();break;
@@ -495,7 +506,7 @@ function init(){
   if(shot)document.body.classList.add('shot');
   if(!shot||shotName==='cover'){cover();return;}
   const complete=shotName==='complete',i=complete?0:+shotName.slice(-1)-1;
-  start(i,false,true);
+  start(demo(i));
   if(i===1){hover={side:1,x:117,y:340};toggleLens();}
   if(i===2)showHint();
   if(i===3){keyboard=true;aim();}
