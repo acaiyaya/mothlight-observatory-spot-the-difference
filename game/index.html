@@ -14,7 +14,7 @@ body:after{content:"";position:fixed;inset:0;box-shadow:inset 0 0 130px #0506189
 #sky{z-index:-1;overflow:hidden}
 #sky svg{width:100%;height:100%;display:block}
 .grain{opacity:.04;z-index:4;mix-blend-mode:screen}
-.flash{box-shadow:inset 0 0 95px #ff485c;animation:fadeout .55s forwards;z-index:6}
+.flash{box-shadow:inset 0 0 24px #ff596cdd,inset 0 0 105px #8f253288;animation:vignette .67s both;z-index:9}
 h1,h2,p,h3{margin:0}h1,h2,h3{font:normal 34px/1.08 var(--serif)}
 button{font:600 15px var(--ui);color:var(--ivory);background:linear-gradient(#323657,#202240);cursor:pointer;box-shadow:inset 0 1px #fff1,0 2px 5px #06061b55;border:1px solid #a08a68;border-radius:10px;min-height:42px;padding:0 17px;display:inline-flex;gap:9px;align-items:center;justify-content:center;transition:filter .18s,transform .18s,border-color .18s}
 button:hover:enabled{filter:brightness(1.22);border-color:var(--gold);transform:translateY(-1px)}
@@ -49,7 +49,8 @@ main{margin:auto;width:95%;padding:19px 0}
 .title-art h1{font-size:clamp(47px,4.95vw,68px);letter-spacing:-1.8px;line-height:.95;text-shadow:0 3px 4px #090623}
 .title-art h1 i{font-size:.68em;color:var(--gold);letter-spacing:-1px}
 .title-art h1 span{display:block;color:var(--gold);font-size:1.03em;letter-spacing:-1.5px}
-.title-art p{font:17px/1.4 var(--serif);margin:18px auto}
+.story{font:italic 18px/1.35 var(--serif);color:#e4daeb;margin:14px auto 9px;text-wrap:balance}
+.cover-stats{font-size:17px;margin:0 auto 15px}
 .volume{display:block;font:bold 1.29em/1.15 var(--serif);letter-spacing:.25px}
 .features,.features span{display:flex;align-items:center;justify-content:center}
 .features{flex-wrap:wrap;gap:5px 1.15em;margin-top:9px;font:600 .84em var(--ui);color:#e2def0}
@@ -106,6 +107,7 @@ main{margin:auto;width:95%;padding:19px 0}
 .stat small{display:block;font-size:10px;letter-spacing:1.65px;margin:0 0 5px;color:#d4cce0}
 .stat.streak .icon{color:#ffa563;fill:#bc5147}
 .stat.errors .icon{color:#ff988c}
+body:has(.streak-break) #streak.zero{color:#ff9b9f;text-shadow:0 0 12px #ff525d99}
 .hud>div+div{border-left:1px solid #ab966154}
 .counter{font:normal clamp(23px,2vw,29px)/1.1 var(--serif);white-space:nowrap;gap:.36em}
 .counter b{color:var(--mint);font-weight:normal}.sep{color:#bf9961;margin:0 3px}
@@ -126,8 +128,12 @@ main{margin:auto;width:95%;padding:19px 0}
 .scope:after{content:"";position:absolute;inset:0;box-shadow:inset 0 0 22px #140b318c;pointer-events:none;border-radius:inherit}
 .scope svg{display:block;width:100%;height:100%;pointer-events:none}
 .scope .marks{position:absolute;inset:0;z-index:1}
-.found,.hint,.mistake,.aim,.echo{transform-box:fill-box;transform-origin:center;filter:drop-shadow(0 1px 2px #09152e)}
-.found{animation:mark .34s ease-out}.echo{animation:echo .52s ease-out}.mistake{animation:miss .63s both}
+.found,.hint,.ripple,.echo{transform-box:fill-box;transform-origin:center}
+.found,.aim,.mistake{filter:drop-shadow(0 1px 2px #09152e)}
+.found{animation:mark .34s ease-out}
+.echo{fill:none;stroke:#c5ffe8;stroke-width:4;filter:drop-shadow(0 0 5px #75ffcd);animation:echo .6s ease-out both}
+.mistake{animation:miss .76s ease-out both}
+.ripple{fill:none;stroke:#ff7b87;stroke-width:3.5;animation:ripple .69s ease-out both}
 .hint{animation:pulse .9s infinite alternate;filter:drop-shadow(0 0 4px #ffc83be6) drop-shadow(0 1px 2px #2f1634)}
 #app[inert] .hint{animation-play-state:paused}
 .lens{position:absolute;aspect-ratio:1;border-radius:50%;box-shadow:0 6px 14px #090621b3;pointer-events:none;z-index:3;transform:translate(-50%,-50%)}
@@ -149,10 +155,15 @@ kbd{display:inline-flex;align-items:center;justify-content:center;min-width:21px
 .shortcuts kbd{min-width:20px;font-size:11px}
 .shortcut .icon{height:16px;width:16px;color:var(--gold)}
 .backdrop{position:fixed;inset:0;z-index:8;display:grid;place-items:center;background:#06081db8;padding:16px;overflow:auto}
-.backdrop:has(.complete){background:linear-gradient(#07081e7a,#07081e52 17%,#07081e92 30%,#07081e88 80%,#07081eb0)}
-.dialog{position:relative;z-index:2;width:min(465px,96vw);padding:34px 35px;text-align:center;border-radius:24px;border:2px solid var(--gold);background:radial-gradient(ellipse at top,#383764,#181a37 70%);box-shadow:inset 0 0 0 5px #161632,inset 0 0 0 6px #b18e5a,0 20px 75px #040619}
+.backdrop:has(.dialog:is(.complete,.finale,.failed)){background:linear-gradient(#07081e99,#07081e2e 17%,#07081e54 35%,#07081e60 79%,#07081eaa)}
+.dialog{position:relative;z-index:2;width:min(465px,100%);padding:34px 35px;text-align:center;border-radius:24px;border:2px solid var(--gold);background:radial-gradient(ellipse at top,#383764,#181a37 70%);box-shadow:inset 0 0 0 5px #161632,inset 0 0 0 6px #b18e5a,0 20px 75px #040619}
 .dialog h2{font-size:40px;letter-spacing:-.6px;margin:9px 0 16px}
-.dialog.complete{margin-top:32px}
+.dialog:is(.complete,.finale,.failed){margin-top:32px;padding:29px clamp(16px,4vw,32px)}
+.dialog.finale{background:radial-gradient(ellipse at top,#3e495b,#191e39 70%)}
+.dialog.failed{background:radial-gradient(ellipse at top,#5e3d54,#221b36 70%)}
+.dialog .eyebrow .orn{width:55px}
+.rank{display:flex;justify-content:center;align-items:center;gap:15px;margin:0 auto 19px;color:#ffe2a3;font:27px/1.1 var(--serif)}
+.rank .icon{width:17px;height:17px;fill:var(--gold);filter:drop-shadow(0 0 7px #ffcb7080)}
 .dialog .group{justify-content:center;flex-wrap:wrap;gap:10px;margin-top:22px}
 .dialog button{min-height:44px;padding:0 16px}
 .dialog .crest{height:74px;margin:0 auto 10px}
@@ -161,25 +172,30 @@ kbd{display:inline-flex;align-items:center;justify-content:center;min-width:21px
 .dialog .stars{justify-content:center;gap:12px;margin:0 auto 20px}
 .dialog .stars .icon{width:39px;height:39px;filter:drop-shadow(0 2px 9px #ffb74444)}
 .dialog .stars .icon:nth-child(2){width:52px;height:52px}
+.failed .stars{color:#c698a5}
 .breakdown{border-block:1px solid #ebc47966;margin:14px 0 0;padding:12px 6px;display:grid;gap:5px}
 .breakdown .row{font-size:15px;color:#dad4e6}.breakdown b{color:var(--ivory)}
 .breakdown .total{font:24px var(--serif);color:var(--gold)}
 .breakdown .total b{color:var(--gold)}
-.dialog.help{width:min(545px,96vw)}
+.dialog.help{width:min(545px,100%)}
 .help p{font-size:15px;text-align:left;margin:10px 0}
 .help strong{color:var(--gold)}
+.particles{overflow:hidden}
 .particles i{position:absolute;animation:drift 4.4s both ease-out}
 .particles svg{width:100%;height:100%;margin:0}
 @keyframes drift{from{translate:0 -30vh;rotate:-90deg;opacity:0}20%{opacity:1}to{translate:5vw 36vh;rotate:90deg;opacity:0}}
-@keyframes fadeout{to{opacity:0}}
+@keyframes vignette{0%{opacity:.9}20%{opacity:.73}100%{opacity:0}}
 @keyframes mark{0%{transform:scale(.55);opacity:.1}65%{transform:scale(1.12)}}
 @keyframes pulse{to{transform:scale(1.1)}}
-@keyframes echo{50%{transform:scale(1.2);opacity:.7}}
-@keyframes miss{0%{transform:scale(.4)}35%{transform:scale(1.1)}100%{transform:scale(1.3);opacity:0}}
+@keyframes echo{0%{transform:scale(.9);opacity:1}100%{transform:scale(1.18);opacity:0}}
+@keyframes miss{0%,52%{opacity:1}100%{opacity:0}}
+@keyframes ripple{0%{transform:scale(.75);opacity:1}100%{transform:scale(1.9);opacity:0}}
 .shot *, .preview .found{animation:none!important;transition:none!important}
-@media (prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}.particles,.flash{display:none}button:hover:enabled,button:active:enabled{transform:none}.echo{filter:drop-shadow(0 0 6px #75ffcd)}}
+.shot .particles i{opacity:.4}
+.shot .particles i:nth-child(2n){display:none}
+@media (prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}.particles{display:none}.flash{opacity:.28}button:hover:enabled,button:active:enabled{transform:none}}
 @media(max-width:1080px){
-.cover{width:95%}.hero{gap:2%;grid-template-columns:39% 1fr}.title-art p{font-size:16px}.card-info{left:calc(40% + 10px);right:9px}.thumb{right:60%}.card strong{font-size:16px}.card .tag{letter-spacing:1px}.cards{gap:10px}.best{font-size:10px}.stars{gap:1px}.stars .icon{width:13px}
+.cover{width:95%}.hero{gap:2%;grid-template-columns:39% 1fr}.story,.cover-stats{font-size:16px}.card-info{left:calc(40% + 10px);right:9px}.thumb{right:60%}.card strong{font-size:16px}.card .tag{letter-spacing:1px}.cards{gap:10px}.best{font-size:10px}.stars{gap:1px}.stars .icon{width:13px}
 .play-top .group,.tools{gap:9px}.stat{gap:8px;font-size:23px}.stat .icon{width:24px;height:24px}.mode-label{font-size:15px}.tools button{min-width:auto;padding:0 15px}
 .pair{gap:14px}.shortcuts{gap:14px}.preview .eyebrow{font-size:11px;letter-spacing:2px}
 }
@@ -188,16 +204,16 @@ kbd{display:inline-flex;align-items:center;justify-content:center;min-width:21px
 .cover{max-width:1180px}.card{height:clamp(99px,13.9vh,109px)}.card-info{inset-block:8px}
 .preview{margin-top:52px}.preview .eyebrow{margin-bottom:13px}.preview .counter{margin-top:13px}
 .play{width:min(95%,1450px,calc(266.66vh - 758px));padding:11px 0 12px}.play-top{margin-bottom:10px}.play-top h1{font-size:30px}.hud{padding:9px 4px}.label{margin:13px 0 9px}.tools{margin-top:17px}.tools button{min-height:42px}.shortcuts{margin-top:12px}
-.cover{padding:10px 0}.cover-top{top:10px}.hero{padding-bottom:7px}.crest{height:70px}.title-art h1{font-size:min(4.9vw,56px)}.title-art p{margin:13px auto}.mapbar{margin:4px 0 12px}.mapnote{margin-top:12px}
+.cover{padding:10px 0}.cover-top{top:10px}.hero{padding-bottom:7px}.crest{height:70px}.title-art h1{font-size:min(4.9vw,56px)}.story{margin-top:11px}.cover-stats{margin-bottom:12px}.mapbar{margin:4px 0 12px}.mapnote{margin-top:12px}
 }
 @media(max-height:741px){.cover{max-width:1139px}}
 @media(max-height:704px){
-.cover{max-width:1020px}.title-art p{margin:10px auto}.mapnote{font-size:14px}
+.cover{max-width:1020px}.story{margin:8px auto}.mapnote{font-size:14px}
 .card{height:96px}.card-info{inset-block:7px}.preview{margin-top:49px}
 }
 @media(max-height:659px) and (min-width:841px){
 .cover{max-width:930px}.hero{padding-block:0}.preview{max-width:470px;margin-top:46px}
-.crest{height:58px}.title-art h1{font-size:43px}.title-art p{font-size:15px}
+.crest{height:58px}.title-art h1{font-size:43px}.story,.cover-stats{font-size:15px}
 .patrol{height:46px}.preview .eyebrow{margin-bottom:8px}.preview .counter{margin-top:9px}
 .preview .progress{margin-top:7px}.mapbar{margin:6px 0 9px}.card{height:91px}
 .card strong{font-size:16px}.cards{gap:10px}.mapnote{margin-top:9px}

@@ -57,7 +57,7 @@ function sky(){
   $('.grain').style.backgroundImage='url('+c.toDataURL()+')';
 }
 const shotName=new URLSearchParams(location.search).get('shot');
-const shot=/^(cover|play[1-8]|complete)$/.test(shotName);
+const shot=/^(cover|play[1-8]|complete|finale|dawn)$/.test(shotName);
 let frozen=shot, store;
 try { if(!shot) store=window.localStorage; } catch {}
 const profile=M.read(store);
@@ -141,15 +141,36 @@ function pair(index,found,small=false){
     '<svg viewBox="0 0 640 480" aria-hidden="true" class="marks" id="marks'+i+'">'+M.scenes[index].differences.filter(d=>found.includes(d.id)).map(marker).join('')+'</svg></div></div></div></div>';
   })+'</div>';
 }
-function demo(index,mode='Keeper'){
-  const s=M.start(index,mode);
-  const ds=M.scenes[index].differences;
-  M.tick(s,93);
-  ds.slice(0,3).forEach(d=>M.mark(s,ds,d.x,d.y));
+const playShots=[
+  [72,[0,1,2]],
+  [109,[0,'miss',1,2]],
+  [48,[0,1,2]],
+  [155,[0,1,'miss',2]],
+  [199,[0,1,2,'miss','miss']],
+  [136,['hint',0,'miss',1,'miss',2]],
+  [264,[0,1,2,'miss']],
+  [173,['hint',0,'hint',1,2]]
+];
+const fullChart=Array.from({length:8},(_,i)=>i);
+function demo(s,elapsed,steps){
+  const ds=M.scenes[s.index].differences;
+  for(const step of steps){
+    if(step==='hint'){
+      M.hint(s,ds);M.tick(s,2.5);
+    }else if(step==='miss'){
+      M.mark(s,ds,0,0);
+    }else{
+      // Account for the search time before the last find can stop the clock.
+      if(s.found.length===ds.length-1)M.tick(s,elapsed-s.elapsed);
+      const d=ds[step];
+      M.mark(s,ds,d.x,d.y);
+    }
+  }
+  M.tick(s,elapsed-s.elapsed);
   return s;
 }
 function cover(){
-  closeModal(false);game=null;patrol=[];preview=demo(0,"Relaxed");
+  closeModal(false);game=null;patrol=[];preview=demo(M.start(0,'Relaxed'),0,[0,1,2]);
   const cards=M.scenes.map((s,i)=>{
     const b=profile.best[i],open=M.unlocked(profile,i);
     return button('chart'+i,'<span class="thumb">'+M.build(i,false,'t'+i).replace('<svg ','<svg preserveAspectRatio="xMidYMid slice" ')+'</span>'+
@@ -160,8 +181,9 @@ function cover(){
   app.innerHTML='<main class="cover"><div class="cover-top">'+helpButton()+audioButtons()+'</div>'+
     '<section class="hero"><div class="title-art">'+crest()+
     '<h1><i>The</i> Mothlight<span>Observatory</span></h1>'+
-    '<p><strong class="volume">8 star-charts · 64 shifts</strong>'+
-    '<span class="features"><span>'+icon('lens')+'2× magnifier</span><span>'+icon('keys')+'Keyboard</span><span>'+icon('hint')+'Hints</span></span></p>'+
+    '<p class="story">One comet, two telescopes that disagree.</p>'+
+    '<div class="cover-stats"><strong class="volume">8 star-charts · 64 shifts</strong>'+
+    '<div class="features"><span>'+icon('lens')+'2× magnifier</span><span>'+icon('keys')+'Keyboard</span><span>'+icon('hint')+'Hints</span></div></div>'+
     button('patrol',icon('play')+'Start Night Patrol','patrol gold','Start Night Patrol · Play all eight charts in order')+'</div>'+
     '<div class="preview">'+eyebrow('Spot the difference')+pair(0,preview.found,true)+'<div id="count">'+counter(3)+'</div></div></section>'+
     '<section><div class="mapbar bar"><h2>'+icon('charts')+'Star Charts</h2>'+
@@ -208,7 +230,9 @@ function update(){
   drawClock();
   $('#score').textContent=score(game.score);
   $('#count').innerHTML=counter(game.found.length);
-  $('#streak').textContent='×'+game.streak;
+  const streak=$('#streak');
+  streak.textContent='×'+game.streak;
+  streak.classList.toggle('zero',game.streak===0);
   $('#mistakes').textContent=game.mistakes;
   $('#hintText').textContent='Hint · '+(3-game.hints);
   const hintButton=$('[data-action=hint]');
@@ -236,33 +260,41 @@ function addMark(d){
   all('.marks').forEach(svg=>svg.insertAdjacentHTML('beforeend',marker(d)));
 }
 function repeat(d){
-  all('.found[data-id="'+d.id+'"]').forEach(el=>{
-    el.classList.remove('echo');
-    void el.getBoundingClientRect();
-    el.classList.add('echo');
-    setTimeout(()=>el.classList.remove('echo'),550);
+  all('.echo').forEach(el=>el.remove());
+  all('.marks').forEach(svg=>{
+    svg.insertAdjacentHTML('beforeend','<circle class="echo" cx="'+d.x+'" cy="'+d.y+'" r="'+(d.r+8)+'"/>');
+    const ring=svg.lastElementChild;
+    setTimeout(()=>ring.remove(),650);
   });
   announce('Already logged. '+remaining(game||preview));
 }
-function miss(x,y,side){
+function miss(x,y,side,reset){
+  all('.mistake,.flash').forEach(el=>el.remove());
   const svg=all('.marks')[side];
-  svg.insertAdjacentHTML('beforeend','<g class="mistake"><g transform="translate('+x+' '+y+')"><circle r="26" fill="#c621453f" stroke="#ff7c82" stroke-width="3"/><path d="M-11 -11L11 11M-11 11L11 -11" stroke="#ff686e" stroke-width="7" stroke-linecap="round"/></g></g>');
+  x=Math.max(22,Math.min(618,x));y=Math.max(22,Math.min(458,y));
+  const crossPath='M-9 -9L9 9M-9 9L9 -9';
+  svg.insertAdjacentHTML('beforeend','<g class="mistake"><g transform="translate('+x+' '+y+')">'+
+    '<circle class="ripple" r="26"/><circle r="19" fill="#441b32" stroke="#ff9a9d" stroke-width="2.5"/>'+
+    '<path d="'+crossPath+'" fill="none" stroke="#ff717a" stroke-width="5.5" stroke-linecap="round"/></g></g>');
   const cross=svg.lastElementChild;
-  const flash=document.createElement('div');flash.className='flash';document.body.append(flash);
-  setTimeout(()=>{cross.remove();flash.remove();},670);
-  sound.play('miss');
+  const flash=document.createElement('div');
+  flash.className='flash'+(reset?' streak-break':'');flash.setAttribute('aria-hidden','true');
+  document.body.append(flash);
+  setTimeout(()=>{cross.remove();flash.remove();},780);
 }
 function check(x,y,side){
   if(modal)return;
   sync();
   const s=game||preview,ds=M.scenes[s.index].differences;
   if(s.phase!=='playing') return;
-  const d=M.hit(ds,x,y),outcome=M.mark(s,ds,x,y);
+  const d=M.hit(ds,x,y),hadStreak=s.streak>0,outcome=M.mark(s,ds,x,y);
   if(outcome==='repeat'){repeat(d);return;}
   if(outcome==='miss'){
-    miss(x,y,side);
+    miss(x,y,side,hadStreak);
+    if(s.phase==='playing')sound.play('miss');
     const penalty=M.modes[s.mode].penalty;
-    announce('No shift there. '+(game&&penalty?'Lost '+penalty+' seconds. ':'')+remaining(s));
+    announce('No shift there. '+(game&&penalty?'Lost '+penalty+' seconds. ':'')+
+      (hadStreak?'Streak reset. ':'')+remaining(s));
   }else{
     addMark(d);
     sound.play('find',s.streak);
@@ -342,7 +374,7 @@ function closeModal(focus=true){
 }
 const heading=text=>'<h2 id="heading">'+text+'</h2>';
 const group=content=>'<div class="group">'+content+'</div>';
-const mapButton=()=>button('map','Map');
+const mapButton=()=>button('map',icon('map')+'Chart Map');
 const replayButton=()=>button('replay','Replay');
 function confetti(){
   return '<div class="particles" aria-hidden="true">'+each(38,i=>'<i style="left:'+((i*67+3)%99)+'%;top:'+(22+(i*41+13)%75)+'%;width:'+(i%3?15+i%9:59)+'px;height:30px;color:'+(i%2?'#ffe185':'#8ee8d5')+';animation-delay:'+(i%7)*.11+'s">'+(i%3?icon(i%2?'star':'spark'):crest())+'</i>')+'</div>';
@@ -351,10 +383,16 @@ function breakdown(label,value,cls=''){
   return '<div class="row '+cls+'"><span>'+label+'</span><b>'+value+'</b></div>';
 }
 function finish(){
+  // Keep the finished chart on screen with its logged finds.
+  aim();lens();
   if(game.phase==='failed'){
-    announce('Dawn breaks. Time is up.');
+    announce('Dawn breaks. Time is up. '+remaining(game)+' '+score(game.score)+' points.');
     sound.play('miss');
-    dialog('failed',crest()+heading('Dawn breaks')+'<p>The sun has reached the dome.<br>'+remaining(game)+'</p>'+group(button('replay','Try again','gold')+mapButton()));
+    dialog('failed',eyebrow('Chart '+num(game.index+1)+' of 08 · Time expired')+heading('Dawn breaks')+stars(0)+
+      '<div class="breakdown">'+breakdown('Shifts logged',game.found.length+' / 8')+
+      breakdown('Mistakes',game.mistakes)+breakdown('Chart score',score(game.score),'total')+'</div>'+
+      '<p class="log">Sunlight washes the chart from the telescopes.</p>'+
+      group(button('replay',icon('restart')+'Retry Chart','gold')+mapButton()));
     return;
   }
   sound.play('win');
@@ -372,11 +410,13 @@ function finish(){
 }
 function finale(){
   const totals=M.totals(game.patrol?patrol:profile.best);
-  dialog('finale',crest()+eyebrow('64 shifts · 8 charts')+heading('Comet logged')+
-    '<p class="log">The twin telescopes agree at last. In the first light, the keeper closes the book.</p>'+
-    '<div class="breakdown">'+breakdown(game.patrol?'Night Patrol total':'Total of best scores',score(totals.score))+
-    breakdown('Stars',totals.stars+' / 24')+breakdown('Rank',totals.rank,'total')+'</div>'+
-    group(button('patrol','New Night Patrol','gold')+mapButton()),true);
+  dialog('finale',eyebrow(game.patrol?'Night Patrol complete':'Observatory log complete')+heading('Comet logged')+
+    '<div class="rank">'+icon('spark')+totals.rank+icon('spark')+'</div>'+
+    '<div class="breakdown">'+breakdown('Shifts logged','64 / 64')+
+    breakdown('Stars earned',totals.stars+' / 24')+
+    breakdown(game.patrol?'Night Patrol total':'Total of best scores',score(totals.score),'total')+'</div>'+
+    '<p class="log">The twin telescopes agree at last. The keeper closes the book.</p>'+
+    group(button('patrol',icon('play')+'New Night Patrol','gold')+mapButton()),true);
   announce('Comet logged. '+totals.rank+'. '+score(totals.score)+' points.');
 }
 function pause(){
@@ -505,12 +545,30 @@ function init(){
   sky();
   if(shot)document.body.classList.add('shot');
   if(!shot||shotName==='cover'){cover();return;}
-  const complete=shotName==='complete',i=complete?0:+shotName.slice(-1)-1;
-  start(demo(i));
+  if(shotName==='complete'){
+    start(demo(M.start(),93,fullChart));finish();return;
+  }
+  if(shotName==='dawn'){
+    const s=demo(M.start(4),253,[0,7,'miss',2,4,'miss',6]);
+    M.tick(s,s.time);
+    start(s);finish();return;
+  }
+  if(shotName==='finale'){
+    const elapsed=[64,97,108,141,123,153,112,132];
+    const s=demo(M.start(7,'Keeper',true),elapsed[7],fullChart);
+    start(s);
+    elapsed.slice(0,7).forEach((time,index)=>{
+      const steps=index===2?['hint',...fullChart]:fullChart;
+      const cleared=demo(M.start(index,'Keeper',true),time,steps);
+      patrol[index]={score:cleared.score,stars:cleared.stars};
+    });
+    finish();finale();return;
+  }
+  const i=+shotName.slice(-1)-1;
+  start(demo(M.start(i),...playShots[i]));
   if(i===1){hover={side:1,x:117,y:340};toggleLens();}
   if(i===2)showHint();
   if(i===3){keyboard=true;aim();}
-  if(complete)diffs().slice(3).forEach(d=>check(d.x,d.y,0));
 }
 M.init=init;
 init();

@@ -39,8 +39,9 @@ Each find starts at 100 points. Keep a streak going and each successive find ear
 
 - **Offline play.** `game/index.html` loads the SVG scenes, game rules and controls as classic scripts from `game/src/`. You can play directly from a `file://` URL.
 - **Saved progress.** When browser storage is available, the map remembers unlocked charts, best scores and star ratings. Your difficulty and sound settings carry over too.
-- **Screenshot hooks.** Append `?shot=cover` to the game URL for the map, `?shot=play1` through `?shot=play8` for the eight scenes, or `?shot=complete` for the first chart’s results. These views leave saved progress untouched.
-- **Tests.** Run `node --test tests/logic.test.mjs` from the repository root to check the charts, hit detection, scoring and saved progress.
+- **Results.** Each completed chart has its own score breakdown and star rating. Finish Night Patrol to see your total and rank in **Comet logged**. If time runs out, **Dawn breaks** shows your finds and score, with a shortcut to retry the chart.
+- **Screenshot hooks.** Append `?shot=cover` for the map, `?shot=play1` through `?shot=play8` for eight distinct mid-chart moments, or `?shot=complete` for the first chart’s results. Use `?shot=finale` for Comet logged and `?shot=dawn` for Dawn breaks. The views are deterministic at 1280×800 and leave saved progress untouched.
+- **Tests.** Run `node --test tests/logic.test.mjs` from the repository root to check the charts, hit detection, scoring, saved progress and screenshot states.
 
 ---
 

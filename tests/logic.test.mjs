@@ -618,9 +618,263 @@ test('All game sources are offline, self-contained and within the source budget'
   }
   assert.ok(bytes<130000,'game size '+bytes);
 });
-test('Manifest covers every required deterministic state once',()=>{
+test('Capture manifest retains its existing hooks and the README lists both new result views',()=>{
   assert.deepEqual(JSON.parse(contents('shots.json')),['?shot=cover',...names.map((_,i)=>'?shot=play'+(i+1)),'?shot=complete']);
+  assert.match(contents('README.md'),/\`\?shot=finale\`.*\`\?shot=dawn\`/);
 });
+
+// Run the classic UI script with a small document double. Capture its rendered
+// HTML, HUD updates and event handlers without requiring a browser in the suite.
+const mainSource=contents('game/src/main.js');
+function loadGame(search='',initialProfile=null){
+  const nodes=new Map(),events=new Map(),timeouts=[];
+  let time=0,sync,reads=0;
+  const store=storage(initialProfile);
+  function element(){
+    let content='';
+    const el={
+      className:'',innerHTML:'',children:[],attributes:{},style:{setProperty(){}},
+      get textContent(){return content;},
+      set textContent(value){content=String(value);},
+      setAttribute(name,value){this.attributes[name]=String(value);},
+      append(child){this.children.push(child);child.remove=()=>{this.children=this.children.filter(c=>c!==child);};},
+      appendChild(child){this.append(child);},
+      replaceChildren(){this.innerHTML='';},
+      querySelector(selector){return this.children.find(c=>'.'+c.className===selector)??null;},
+      remove(){},focus(){},blur(){},
+      getBoundingClientRect(){return {left:0,top:0,width:640,height:480};},
+      get lastElementChild(){return this.children.at(-1);}
+    };
+    el.classList={
+      add(name){el.className=[...new Set([...el.className.split(' ').filter(Boolean),name])].join(' ');},
+      remove(name){el.className=el.className.split(' ').filter(s=>s!==name).join(' ');},
+      toggle(name,on){if(on)this.add(name);else this.remove(name);}
+    };
+    return el;
+  }
+  const marks=Array.from({length:2},()=>element()),plates=Array.from({length:2},()=>element());
+  for(const svg of marks){
+    svg.insertAdjacentHTML=(_position,html)=>{
+      const node=element();
+      node.className=/class="([^"]+)"/.exec(html)[1];
+      node.innerHTML=html;
+      node.remove=()=>{svg.children=svg.children.filter(child=>child!==node);};
+      svg.children.push(node);
+    };
+  }
+  function selectAll(selector){
+    if(selector==='.marks')return marks;
+    if(selector==='.plate')return plates;
+    if(selector==='.modes button')return [];
+    const classes=selector.split(',').map(s=>s.slice(1));
+    return [...marks,...plates,body].flatMap(el=>el.children)
+      .filter(el=>el.className.split(' ').some(name=>classes.includes(name)));
+  }
+  function select(selector){
+    if(['.aim','.lens'].includes(selector))return selectAll(selector)[0]??null;
+    if(!nodes.has(selector))nodes.set(selector,element());
+    return nodes.get(selector);
+  }
+  const body=element();
+  select('#overlay').querySelector=()=>null;
+  const document={
+    body,querySelector:select,querySelectorAll:selectAll,
+    addEventListener:(type,listener)=>events.set(type,listener),
+    createElement(tag){
+      if(tag==='canvas')return {getContext:()=>({fillRect(){}}),toDataURL:()=>''};
+      const el=element();
+      // The lens updates the viewBox of both layers after assigning its markup.
+      el.firstElementChild={children:[element(),element()]};
+      return el;
+    }
+  };
+  runInNewContext(mainSource,{
+    window:{Mothlight:{...M,...art},get localStorage(){reads++;return store;}},
+    document,location:{search},URLSearchParams,performance:{now:()=>time},
+    setInterval(fn){sync=fn;},setTimeout(fn,delay){timeouts.push({fn,when:time+delay});}
+  });
+  return {
+    select,selectAll,body,marks,store,reads,
+    advance(seconds){
+      time+=seconds*1000;sync();
+      const pending=timeouts.splice(0);
+      for(const timer of pending){
+        if(timer.when<=time)timer.fn();
+        else timeouts.push(timer);
+      }
+    },
+    click(action){
+      const button={...element(),dataset:{action}};
+      events.get('click')({target:{closest:()=>button}});
+    },
+    mark(x,y,side=0){
+      const panel={...element(),dataset:{side}};
+      events.get('click')({clientX:x,clientY:y,target:{closest:s=>s==='.scope'?panel:null}});
+    },
+    snapshot(){
+      const values=['#clock','#score','#mistakes','#streak','#hintText'].map(s=>select(s).textContent);
+      return {values,count:select('#count').innerHTML,app:select('#app').innerHTML,
+        result:select('#overlay').innerHTML,marks:marks.map(m=>m.children.map(c=>c.innerHTML))};
+    }
+  };
+}
+
+const playHuds=[
+  ['3:48','375','0','×3','Hint · 3'],
+  ['3:01','325','1','×2','Hint · 3'],
+  ['4:12','225','0','×3','Hint · 2'],
+  ['2:15','325','1','×1','Hint · 3'],
+  ['1:21','375','2','×0','Hint · 3'],
+  ['2:24','150','2','×1','Hint · 2'],
+  ['0:26','375','1','×0','Hint · 3'],
+  ['2:07','75','0','×3','Hint · 1']
+];
+for(const [index,values] of playHuds.entries()){
+  test('play'+(index+1)+' renders the intended chart, HUD and mirrored finds',()=>{
+    const page=loadGame('?shot=play'+(index+1)),view=page.snapshot();
+    assert.deepEqual(view.values,values);
+    assert.match(view.count,/3 of 8 found.*5 remain/);
+    assert.ok(view.app.includes(names[index]));
+    assert.deepEqual([...view.app.matchAll(/class="found" data-id="([^"]+)"/g)].map(m=>m[1]),
+      [...scenes[index].differences.slice(0,3),...scenes[index].differences.slice(0,3)].map(d=>d.id));
+  });
+}
+for(const shot of ['cover',...names.map((_,i)=>'play'+(i+1)),'complete','finale','dawn']){
+  test(shot+' is deterministic across loads and wall-clock changes',()=>{
+    const search='?shot='+shot;
+    const one=loadGame(search);
+    const reload=loadGame(search,JSON.stringify({mode:'Relaxed',muted:true,pad:true}));
+    const view=one.snapshot();
+    assert.deepEqual(reload.snapshot(),view);
+    assert.deepEqual([one.reads,reload.reads],[0,0]);
+    one.advance(1000);assert.deepEqual(one.snapshot(),view);
+    assert.equal(one.store.getItem('mothlight.v1'),null);
+  });
+}
+test('play2 has a single magnifier on the right telescope',()=>{
+  const page=loadGame('?shot=play2');
+  assert.deepEqual(page.selectAll('.plate').map(p=>p.children.length),[0,1]);
+  assert.equal(page.select('[data-action=lens]').attributes['aria-pressed'],'true');
+});
+test('play3 holds its hint in both telescopes',()=>{
+  const page=loadGame('?shot=play3');
+  page.advance(60);
+  assert.deepEqual(page.marks.map(m=>m.children.map(c=>c.className)),[['hint'],['hint']]);
+  assert.equal(page.select('#hintText').textContent,'Hint · 2');
+});
+test('play4 shows the keyboard aim in the left telescope',()=>{
+  const page=loadGame('?shot=play4');
+  assert.deepEqual(page.marks.map(m=>m.children.map(c=>c.className)),[['aim'],[]]);
+});
+for(const [shot,kind,heading,found,clock] of [
+  ['complete','complete','Chart complete',8,'3:27'],
+  ['finale','finale','Comet logged',8,'2:48'],
+  ['dawn','failed','Dawn breaks',5,'0:00']
+]){
+  test(shot+' opens a result view with the chart and markers behind it',()=>{
+    const page=loadGame('?shot='+shot),view=page.snapshot();
+    assert.equal(page.select('#app').inert,true);
+    assert.ok(view.result.includes('class="dialog '+kind+'"'));
+    assert.ok(view.result.includes('>'+heading+'</h2>'));
+    assert.ok(view.result.includes('data-action="map"'));
+    assert.match(view.result,/class="row total"/);
+    assert.equal(view.values[0],clock);
+    assert.ok(view.count.includes(found+' of 8 found'));
+    assert.equal([...view.app.matchAll(/class="found"/g)].length,found*2);
+  });
+}
+
+for(const [stars,rank] of [[9,'Apprentice'],[10,'Night Keeper'],[15,'Night Keeper'],
+  [16,'Star Cartographer'],[21,'Star Cartographer'],[22,'Grand Keeper'],[24,'Grand Keeper']]){
+  test('Live finale displays '+rank+' and the saved score at '+stars+' stars',()=>{
+    const finalStars=stars===9?2:3;
+    const best=Array.from({length:7},(_,i)=>({
+      stars:1+Math.min(2,Math.max(0,stars-finalStars-7-i*2)),score:1000
+    }));
+    const page=loadGame('',JSON.stringify({best}));
+    page.click('chart7');
+    if(finalStars===2)page.mark(0,0);
+    scenes[7].differences.forEach(d=>page.mark(d.x,d.y));
+    page.click('finale');
+    const result=page.snapshot().result;
+    assert.ok(result.includes(rank));
+    assert.ok(result.includes(stars+' / 24'));
+    assert.ok(result.includes('Total of best scores</span><b>'+(finalStars===2?'9,080':'9,100')));
+  });
+}
+test('Finale hook shows the patrol rank, points and a fresh patrol action',()=>{
+  const page=loadGame('?shot=finale');
+  const view=page.snapshot();
+  assert.match(view.result,/Grand Keeper/);
+  assert.match(view.result,/Stars earned<\/span><b>23 \/ 24/);
+  assert.match(view.result,/Night Patrol total<\/span><b>14,790/);
+  page.click('patrol');
+  assert.match(page.snapshot().app,/The Dome at Dusk/);
+  assert.match(page.snapshot().count,/0 of 8 found/);
+});
+for(const [mode,limit,penalty] of settings.filter(([,limit])=>limit)){
+  for(const expiry of ['clock','miss']){
+    test(mode+' dawn on '+expiry+' preserves the partial score and clears the hint',()=>{
+      const page=loadGame('',JSON.stringify({mode}));
+      page.click('chart0');
+      page.mark(first[0].x,first[0].y);
+      page.mark(first[1].x,first[1].y);
+      const beforeExpiry=expiry==='clock'?1:penalty;
+      page.advance(limit-beforeExpiry);
+      page.click('hint');
+      if(expiry==='clock')page.advance(beforeExpiry);
+      else page.mark(0,0);
+      const view=page.snapshot();
+      assert.match(view.result,/Dawn breaks/);
+      assert.match(view.result,/0 out of 3 stars/);
+      assert.match(view.result,/Shifts logged<\/span><b>2 \/ 8/);
+      assert.ok(view.result.includes('Chart score</span><b>'+(mode==='Keeper'?75:0)));
+      assert.equal(view.values[0],'0:00');
+      assert.equal(page.selectAll('.hint').length,0);
+      assert.equal(read(page.store).best[0].stars,0);
+      page.click('replay');
+      assert.equal(page.select('#app').inert,false);
+      assert.equal(page.snapshot().result,'');
+      assert.match(page.snapshot().count,/0 of 8 found/);
+      assert.equal(page.snapshot().values[0],limit/60+':00');
+    });
+  }
+}
+test('A fresh hint is cleared at expiry from either ticking or a fatal penalty',()=>{
+  for(const finish of [s=>tick(s,1),s=>mark(s,first,0,0)]){
+    const s=start();
+    tick(s,299);hint(s,first);finish(s);
+    assert.equal(s.phase,'failed');
+    assert.equal(s.hintId,null);
+    assert.equal(s.hintTime,0);
+    assert.equal(s.clockBonus,0);
+  }
+});
+for(const side of [0,1]){
+  test('An already logged click on telescope '+side+' pulses both markers without a penalty',()=>{
+    const page=loadGame('?shot=play1'),before=page.snapshot().values;
+    page.mark(first[0].x,first[0].y,side);
+    assert.deepEqual(page.snapshot().values,before);
+    assert.deepEqual(page.marks.map(m=>m.children.map(c=>c.className)),[['echo'],['echo']]);
+    assert.equal(page.body.children.length,0);
+    assert.match(page.select('#status').textContent,/Already logged/);
+    page.advance(.8);
+    assert.equal(page.selectAll('.echo').length,0);
+  });
+  test('A miss on telescope '+side+' shows a local X, vignette and reset streak',()=>{
+    const page=loadGame('?shot=play1');
+    page.mark(0,0,side);
+    const view=page.snapshot();
+    assert.deepEqual(view.values,['3:38','375','1','×0','Hint · 3']);
+    assert.equal(view.marks[side].length,1);
+    assert.match(view.marks[side][0],/class="mistake".*class="ripple".*M-9 -9L9 9/);
+    assert.equal(view.marks[side^1].length,0);
+    assert.equal(page.body.children[0].className,'flash streak-break');
+    assert.match(page.select('#status').textContent,/Lost 10 seconds. Streak reset/);
+    page.advance(.8);
+    assert.equal(page.selectAll('.mistake,.flash').length,0);
+  });
+}
 
 // Supplement the portable Node tests with actual RGBA comparisons on Linux
 // where the system SVG renderer is available. No files or image fixtures.

@@ -37,7 +37,12 @@
   function deduct(s, seconds) {
     if (modes[s.mode].limit) {
       s.time = Math.max(0, s.time - seconds);
-      if (s.time < 1e-8) { s.time = 0; s.phase = 'failed'; }
+      if (s.time < 1e-8) {
+        s.time = 0;
+        s.phase = 'failed';
+        s.hintId = null;
+        s.hintTime = 0;
+      }
     }
   }
   function tick(s, seconds) {
